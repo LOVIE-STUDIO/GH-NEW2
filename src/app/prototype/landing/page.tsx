@@ -746,21 +746,23 @@ export default function LandingV2Prototype() {
     <div className={styles.page}>
       <header
         ref={topbarRef}
-        className={`${styles.topbar} ${topbarSolid ? styles.topbarSolid : ""} ${showTopbarExtras ? styles.topbarHasExtras : ""}`}
+        className={`${styles.topbar} ${topbarSolid ? styles.topbarSolid : ""} ${showTopbarExtras ? styles.topbarHasExtras : ""} [@media(max-width:1024px)]:justify-between!`}
       >
-        {showTopbarExtras && (
+        <div className={showTopbarExtras ? "" : "hidden [@media(max-width:1024px)]:block"}>
           <a className={styles.brand} href="#hero" aria-label={tl("back_to_top")}>
             <BrandMark size={32} />
           </a>
-        )}
+        </div>
 
-        <nav className={styles.topnav} aria-label={tl("nav_label")}>
-          <a href="#how" onClick={() => setMenuOpen(false)}>{tl("nav_how")}</a>
-          <a href="#ai" onClick={() => setMenuOpen(false)}>{tl("nav_ai")}</a>
-          <a href="#explore" onClick={() => setMenuOpen(false)}>{tl("nav_explore")}</a>
-          <a href="#fun" onClick={() => setMenuOpen(false)}>{tl("nav_why")}</a>
-          <button type="button" onClick={() => router.push("/login")} disabled={!hydrated} className={`${styles.playNowBtn} ${styles.topbarCta}`}>{tl("nav_signin")}</button>
-          <LanguageDropdown />
+        <nav className={`${styles.topnav} [@media(max-width:1024px)]:flex!`} aria-label={tl("nav_label")}>
+          <a href="#how" onClick={() => setMenuOpen(false)} className="[@media(max-width:1024px)]:hidden">{tl("nav_how")}</a>
+          <a href="#ai" onClick={() => setMenuOpen(false)} className="[@media(max-width:1024px)]:hidden">{tl("nav_ai")}</a>
+          <a href="#explore" onClick={() => setMenuOpen(false)} className="[@media(max-width:1024px)]:hidden">{tl("nav_explore")}</a>
+          <a href="#fun" onClick={() => setMenuOpen(false)} className="[@media(max-width:1024px)]:hidden">{tl("nav_why")}</a>
+          <button type="button" onClick={() => router.push("/login")} disabled={!hydrated} className={`${styles.playNowBtn} ${styles.topbarCta} [@media(max-width:1024px)]:min-w-0! [@media(max-width:1024px)]:px-3!`}>{tl("nav_signin")}</button>
+          <div className="[@media(max-width:1024px)]:hidden">
+            <LanguageDropdown />
+          </div>
         </nav>
 
         <button
@@ -795,7 +797,7 @@ export default function LandingV2Prototype() {
               type="button"
               onClick={() => void playAsGuest()}
               disabled={guestBusy || !hydrated}
-              className={`${styles.playNowBtn} ${styles.topbarCta}`}
+              className={`${styles.playNowBtn} ${styles.topbarCta} [@media(max-width:1024px)]:min-w-0! [@media(max-width:1024px)]:px-3!`}
             >
               {tl("play_now")}
             </button>
