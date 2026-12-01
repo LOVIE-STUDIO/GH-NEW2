@@ -49,7 +49,7 @@ export default function HeroLogo({
               d={l.d}
               fill={OUTLINE}
               stroke={OUTLINE}
-              strokeWidth={l.sw}
+              strokeWidth={l.sw / 2}
               strokeLinejoin="round"
             />
           </g>
