@@ -143,8 +143,8 @@
 }
 .heroLogo { margin: 0; display: flex; justify-content: center; }
 .heroLogoImg {
-  height: 200px;
-  width: auto; max-width: 100%;
+  width: min(100%, 560px);
+  height: auto;
 }
 .heroTagline {
   margin-top: 14px; font-size: clamp(15px,2vw,20px); font-weight: 400;
@@ -509,7 +509,7 @@
   .pipeRing { margin: 0; width: 56px; height: 56px; grid-row: 1 / span 2; font-size: var(--font-xl); }
   .pipeNodeH4 { margin-top: 4px; font-size: var(--font-base); }
   .pipeNodeP { margin-top: 2px; }
-  .heroLogoImg { height: 180px; }
+  .heroLogoImg { max-width: 500px; }
   .secHead { margin-bottom: 36px; }
   .eyebrow { letter-spacing: .24em; }
   .heroCtaRow { flex-direction: column; width: 100%; max-width: 320px; }
@@ -526,7 +526,7 @@
 
 @media (max-width: 480px) {
   .hero { min-height: 560px; padding-top: 72px; }
-  .heroLogoImg { height: 150px; }
+  .heroLogoImg { max-width: 320px; }
   .sec { padding: 64px 0; }
   .wrap { padding: 0 16px; }
   .topbar { padding: 10px 14px; }
