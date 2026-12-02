@@ -6,6 +6,19 @@ import { useId } from "react";
 import styles from "./heroLogo.module.css";
 import { LETTERS, OUTLINE } from "../logo-animations/logoData";
 
+const ONE_LINE_TRANSFORMS = [
+  "translate(21.66,119) scale(0.14000,-0.14000)",
+  "translate(108.18,119) scale(0.14000,-0.14000)",
+  "translate(168.66,119) scale(0.14000,-0.14000)",
+  "translate(262.21,119) scale(0.05453,-0.05453)",
+  "translate(282.55,119) scale(0.05453,-0.05453)",
+  "translate(309.27,119) scale(0.05453,-0.05453)",
+  "translate(342.24,119) scale(0.14000,-0.14000)",
+  "translate(421.62,119) scale(0.14000,-0.14000)",
+  "translate(514.02,119) scale(0.14000,-0.14000)",
+  "translate(590.04,119) scale(0.14000,-0.14000)",
+];
+
 export default function HeroLogo({
   className,
   shineOnly,
@@ -22,16 +35,16 @@ export default function HeroLogo({
   return (
     <svg
       className={`${styles.logo} ${shineOnly ? styles.shineOnly : ""} ${className ?? ""}`}
-      viewBox="-24 -24 688 474"
+      viewBox="0 0 688 140"
       width={688}
-      height={474}
+      height={140}
       role="img"
       aria-label={label}
     >
       <defs>
         <clipPath id={clipId}>
           {LETTERS.map((l, i) => (
-            <path key={i} transform={l.transform} d={l.d} />
+            <path key={i} transform={ONE_LINE_TRANSFORMS[i]} d={l.d} />
           ))}
         </clipPath>
         <linearGradient id={gradId} x1="0" x2="1" y1="0" y2="0">
@@ -45,7 +58,7 @@ export default function HeroLogo({
         {LETTERS.map((l, i) => (
           <g key={i} className={styles.letter} style={{ ["--i" as string]: i }}>
             <path
-              transform={l.transform}
+              transform={ONE_LINE_TRANSFORMS[i]}
               d={l.d}
               fill={OUTLINE}
               stroke={OUTLINE}
@@ -59,7 +72,7 @@ export default function HeroLogo({
       <g>
         {LETTERS.map((l, i) => (
           <g key={i} className={styles.letter} style={{ ["--i" as string]: i }}>
-            <path transform={l.transform} d={l.d} fill={l.fill} />
+            <path transform={ONE_LINE_TRANSFORMS[i]} d={l.d} fill={l.fill} />
           </g>
         ))}
       </g>

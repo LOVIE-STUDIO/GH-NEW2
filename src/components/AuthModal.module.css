@@ -54,9 +54,8 @@
 }
 
 .logoImg {
-  height: 96px;
-  width: auto;
-  max-width: 100%;
+  width: min(100%, 300px);
+  height: auto;
 }
 
 .tagline {
