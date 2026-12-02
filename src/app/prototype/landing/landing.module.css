@@ -134,6 +134,7 @@
   position: absolute; inset: 0; z-index: -1;
   background: radial-gradient(120% 90% at 50% 30%, rgba(8,12,20,0) 0%, rgba(8,12,20,.55) 55%, rgba(8,12,20,.94) 100%),
              linear-gradient(180deg, rgba(8,12,20,.5), rgba(8,12,20,.72));
+  opacity: .5;
 }
 .heroInner {
   position: relative; z-index: 2;
