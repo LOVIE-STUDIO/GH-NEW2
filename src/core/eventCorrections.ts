@@ -197,10 +197,29 @@ export function applyCorrectionPatch(stored: StoredEventFacts, patch: Correction
   };
 }
 
-export function containsYearToken(text: string, year: number): boolean {
+function yearTokenRegExp(year: number, flags = ""): RegExp | null {
   const digits = String(Math.abs(Math.trunc(year)));
-  if (digits.length < 3 || digits.length > 4) return false;
-  return new RegExp(`(^|[^0-9])${digits}([^0-9]|$)`).test(text);
+  if (digits.length < 3 || digits.length > 4) return null;
+  return new RegExp(`(^|[^0-9])${digits}(?=[^0-9]|$)`, flags);
+}
+
+export function containsYearToken(text: string, year: number): boolean {
+  return yearTokenRegExp(year)?.test(text) ?? false;
+}
+
+export function validateCorrectedDescription(
+  before: StoredEventFacts,
+  afterYear: number,
+  correctedDescription: string,
+): boolean {
+  if (before.description == null) return false;
+  const beforeText = normalizeSpaces(before.description);
+  if (!containsYearToken(beforeText, before.event_year)) return false;
+  const yearToken = yearTokenRegExp(before.event_year, "g");
+  if (yearToken === null) return false;
+  const newDigits = String(Math.abs(Math.trunc(afterYear)));
+  const expected = beforeText.replace(yearToken, (_match, prefix) => `${prefix}${newDigits}`);
+  return normalizeSpaces(correctedDescription) === expected;
 }
 
 function normalizedIncludesTitle(text: string, title: string): boolean {
