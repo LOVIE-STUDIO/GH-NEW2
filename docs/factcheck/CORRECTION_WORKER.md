@@ -62,7 +62,7 @@ Record shape:
 Rules:
 
 - Include in `corrected` the same `title`/`year`/`description` values present in `proposed` for that event. Do not add a title or year that was not proposed.
-- You may add `corrected.description` when the proposal did not contain one only to remove stale references to the old year/title from the narrative; that verified description is the one applied.
+- Workers must NOT include `corrected.description`; the CLI rejects anything except a mechanical year-token swap of the stored description.
 - Title comparison is normalized (trim, collapsed whitespace, case-insensitive); year comparison is numeric; a proposed description must match after whitespace normalization.
 - If you cannot verify the proposed correction exactly, return the appropriate non-TRUE verdict or omit `corrected`; the candidate becomes `disputed` and the event stays quarantined.
 - Reliability input is ignored if present. Reliability is always computed server-side by `computeReliability`.

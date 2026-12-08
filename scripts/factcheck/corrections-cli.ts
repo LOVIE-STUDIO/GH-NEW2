@@ -11,6 +11,7 @@
 //   npx tsx scripts/factcheck/corrections-cli.ts record --worker <ID> --file <result.json>
 //   npx tsx scripts/factcheck/corrections-cli.ts apply --worker <ID> [--max 8] [--commit]
 //   npx tsx scripts/factcheck/corrections-cli.ts revert --event <uuid> | --run <run_id> [--commit]
+//   npx tsx scripts/factcheck/corrections-cli.ts reopen --event <uuid>[,<uuid>...] --reason <text> [--commit]
 //   npx tsx scripts/factcheck/corrections-cli.ts report
 //   npx tsx scripts/factcheck/corrections-cli.ts selftest
 
@@ -41,6 +42,7 @@ import {
   countIndependentDomains,
   effectiveCorrectionPatch,
   parseCorrectionYear,
+  validateCorrectedDescription,
   type ApplySkipReason,
   type CorrectionPatch,
   type StoredEventFacts,
@@ -562,6 +564,26 @@ async function recordOne(client: PoolClient, worker: string, rec: RecordIn & { s
     return { event_id: rec.event_id, ok: false, error: "duplicate: same worker+event+protocol already recorded" };
   }
 
+  const eventRes = await q(client).query(
+    "select title, description, event_year from public.events where id=$1",
+    [rec.event_id]
+  );
+  if (eventRes.rows.length === 0) return { event_id: rec.event_id, ok: false, error: "event missing" };
+  const before = eventFacts(eventRes.rows[0]);
+  const proposed = asCorrectionPatch(cand.proposed);
+  const corrected = rec.corrected && isObject(rec.corrected) ? rec.corrected : null;
+  const correctedDescription = corrected?.description;
+  if (typeof correctedDescription === "string") {
+    const afterYear = parseCorrectionYear(proposed.year);
+    if (
+      afterYear === null ||
+      afterYear === before.event_year ||
+      !validateCorrectedDescription(before, afterYear, correctedDescription)
+    ) {
+      return { event_id: rec.event_id, ok: false, error: "description_not_minimal_edit" };
+    }
+  }
+
   const verdict = rec.verdict as FactCheckVerdict;
   const domains = domainsFromSources(rec.sources);
   const rel = computeReliability({
@@ -572,7 +594,6 @@ async function recordOne(client: PoolClient, worker: string, rec: RecordIn & { s
     n_sources: rec.sources.length,
     independentDomains: countIndependentDomains(domains),
   });
-  const corrected = rec.corrected && isObject(rec.corrected) ? rec.corrected : null;
   await q(client).query(
     `insert into public.event_fact_checks
        (event_id, run_id, protocol, verdict, title_ok, year_ok, place_ok,
@@ -595,7 +616,6 @@ async function recordOne(client: PoolClient, worker: string, rec: RecordIn & { s
     ]
   );
 
-  const proposed = asCorrectionPatch(cand.proposed);
   const matches = correctionValuesEqual(proposed, corrected);
   const state = rel.verdict === "TRUE" && matches ? "verified" : "disputed";
   await q(client).query(
@@ -946,6 +966,159 @@ async function cmdRevert(eventId: string | null, runId: string | null, commit: b
   }
 }
 
+type ReopenResult = {
+  event_id: string;
+  eligible: boolean;
+  refusal_reason?: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown> | null;
+  row?: Record<string, any>;
+};
+
+function reopenFacts(row: Record<string, any>): Record<string, unknown> {
+  return {
+    event_id: String(row.event_id),
+    state: String(row.state),
+    skip_reason: row.skip_reason ?? null,
+    priority: Number(row.priority),
+    claimed_by: row.claimed_by ?? null,
+    claimed_at: row.claimed_at ?? null,
+    lease_until: row.lease_until ?? null,
+  };
+}
+
+function reopenAfterFacts(row: Record<string, any>): Record<string, unknown> {
+  return {
+    ...reopenFacts(row),
+    state: "open",
+    claimed_by: null,
+    claimed_at: null,
+    lease_until: null,
+  };
+}
+
+async function selectReopenRows(client: PoolClient | Pool, ids: string[], lock: boolean): Promise<Record<string, any>[]> {
+  const res = await q(client).query(
+    `select c.event_id, c.state, c.skip_reason, c.priority, c.claimed_by, c.claimed_at, c.lease_until,
+            exists (
+              select 1 from public.event_correction_log l
+               where l.event_id = c.event_id and l.action = 'applied'
+            ) as has_applied_log
+       from public.event_correction_candidates c
+      where c.event_id = any($1::uuid[])
+      ${lock ? "for update" : ""}`,
+    [ids]
+  );
+  return res.rows;
+}
+
+function evaluateReopenRows(ids: string[], rows: Record<string, any>[]): ReopenResult[] {
+  const byId = new Map(rows.map((row) => [String(row.event_id), row]));
+  return ids.map((eventId) => {
+    const row = byId.get(eventId);
+    if (!row) return { event_id: eventId, eligible: false, refusal_reason: "candidate_missing", after: null };
+    const result: ReopenResult = {
+      event_id: eventId,
+      eligible: true,
+      before: reopenFacts(row),
+      after: reopenAfterFacts(row),
+      row,
+    };
+    if (row.state !== "verified") {
+      result.eligible = false;
+      result.refusal_reason = `candidate_state_is_${String(row.state)}_not_verified`;
+      result.after = null;
+    } else if (row.has_applied_log === true) {
+      result.eligible = false;
+      result.refusal_reason = "applied_log_exists";
+      result.after = null;
+    }
+    return result;
+  });
+}
+
+function publicReopenResult(result: ReopenResult): Record<string, unknown> {
+  return {
+    event_id: result.event_id,
+    eligible: result.eligible,
+    ...(result.refusal_reason ? { refusal_reason: result.refusal_reason } : {}),
+    ...(result.before ? { before: result.before } : {}),
+    after: result.after ?? null,
+  };
+}
+
+async function writeReopenResults(client: PoolClient, results: ReopenResult[]): Promise<void> {
+  for (const result of results) {
+    if (!result.eligible) continue;
+    const upd = await q(client).query(
+      `update public.event_correction_candidates c
+          set state='open', claimed_by=null, claimed_at=null, lease_until=null, updated_at=now()
+        where c.event_id=$1
+          and c.state='verified'
+          and not exists (
+            select 1 from public.event_correction_log l
+             where l.event_id = c.event_id and l.action = 'applied'
+          )
+        returning c.event_id, c.state, c.skip_reason, c.priority, c.claimed_by, c.claimed_at, c.lease_until`,
+      [result.event_id]
+    );
+    if ((upd.rowCount ?? 0) !== 1) throw new Error(`reopen update refused for ${result.event_id}`);
+    result.after = reopenFacts(upd.rows[0]);
+  }
+}
+
+async function cmdReopen(eventFlag: string | undefined, reasonFlag: string | undefined, commit: boolean): Promise<void> {
+  const ids = (eventFlag ?? "").split(",").map((id) => id.trim()).filter((id) => id !== "");
+  const reason = (reasonFlag ?? "").trim();
+  if (ids.length === 0) throw new Error("reopen requires --event");
+  if (reason === "") throw new Error("reopen requires --reason");
+  if (ids.some((id) => !UUID_RE.test(id))) throw new Error("reopen --event contains a non-uuid value");
+  if (new Set(ids).size !== ids.length) throw new Error("reopen --event contains duplicate ids");
+
+  if (!commit) {
+    const rows = await selectReopenRows(pool, ids, false);
+    const results = evaluateReopenRows(ids, rows);
+    const eligibleCount = results.filter((r) => r.eligible).length;
+    writeJson({
+      commit: false,
+      reason,
+      count: eligibleCount,
+      refused: eligibleCount !== results.length,
+      results: results.map(publicReopenResult),
+    });
+    if (eligibleCount !== results.length) process.exitCode = 1;
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const rows = await selectReopenRows(client, ids, true);
+    const results = evaluateReopenRows(ids, rows);
+    const eligibleCount = results.filter((r) => r.eligible).length;
+    const allEligible = eligibleCount === results.length;
+    if (allEligible) {
+      await writeReopenResults(client, results);
+      await client.query("commit");
+    } else {
+      await client.query("rollback");
+    }
+    writeJson({
+      commit: allEligible,
+      reason,
+      count: allEligible ? eligibleCount : 0,
+      refused: !allEligible,
+      results: results.map(publicReopenResult),
+    });
+    if (!allEligible) process.exitCode = 1;
+  } catch (e) {
+    await client.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 async function cmdReport(): Promise<void> {
   const byState = await q(pool).query(
     "select state, count(*)::int as n from public.event_correction_candidates group by state order by state"
@@ -1070,6 +1243,60 @@ async function cmdSelftest(): Promise<void> {
       [original.id, sourceInsert.rows[0].id, JSON.stringify(proposed)]
     );
 
+    await q(client).query(
+      "update public.event_correction_candidates set claimed_by='selftest-claim', claimed_at=now(), lease_until=now() where event_id=$1",
+      [original.id]
+    );
+    const reopenRows = await selectReopenRows(client, [original.id], true);
+    const reopenResults = evaluateReopenRows([original.id], reopenRows);
+    assert(
+      "reopen_verified_candidate_evaluates",
+      reopenResults.length === 1 && reopenResults[0]?.eligible === true
+    );
+    await writeReopenResults(client, reopenResults);
+    const reopened = await q(client).query(
+      "select state,claimed_by,claimed_at,lease_until,priority from public.event_correction_candidates where event_id=$1",
+      [original.id]
+    );
+    assert(
+      "reopen_reset_candidate_open_and_cleared_claim",
+      reopened.rows[0]?.state === "open" &&
+        reopened.rows[0]?.claimed_by == null &&
+        reopened.rows[0]?.claimed_at == null &&
+        reopened.rows[0]?.lease_until == null &&
+        Number(reopened.rows[0]?.priority) === 1
+    );
+    await q(client).query(
+      "update public.event_correction_candidates set state='claimed', claimed_by='selftest-record', claimed_at=now(), lease_until=now() where event_id=$1",
+      [original.id]
+    );
+    const rejectedRecord = await recordOne(client, "selftest-record", {
+      event_id: original.id,
+      verdict: "TRUE",
+      title_ok: true,
+      year_ok: true,
+      place_ok: true,
+      sources: [
+        { url: "https://record-a.example", domain: "record-a.example", quote: "record source a" },
+        { url: "https://record-b.example", domain: "record-b.example", quote: "record source b" },
+      ],
+      corrected: { description: "free text written by a worker" },
+    });
+    const rejectedRows = await q(client).query(
+      "select count(*)::int as n from public.event_fact_checks where event_id=$1 and checker='selftest-record'",
+      [original.id]
+    );
+    assert(
+      "record_rejects_nonminimal_description_before_insert",
+      rejectedRecord.ok === false &&
+        rejectedRecord.error === "description_not_minimal_edit" &&
+        Number(rejectedRows.rows[0]?.n ?? -1) === 0
+    );
+    await q(client).query(
+      "update public.event_correction_candidates set state='verified', claimed_by=null, claimed_at=null, lease_until=null where event_id=$1",
+      [original.id]
+    );
+
     const evaluation = await evaluateCandidate(client, original.id);
     assert("apply_evaluation_eligible", evaluation.eligible === true && evaluation.skip_reason == null,
       evaluation.eligible === true ? undefined : evaluation.failures?.join(","));
@@ -1083,6 +1310,14 @@ async function cmdSelftest(): Promise<void> {
       changed.rows[0]?.description === proposed.description &&
         changed.rows[0]?.title === original.title &&
         changed.rows[0]?.event_year === original.event_year
+    );
+
+    const appliedReopenRows = await selectReopenRows(client, [original.id], true);
+    const appliedReopenResults = evaluateReopenRows([original.id], appliedReopenRows);
+    assert(
+      "reopen_refuses_applied_state",
+      appliedReopenResults[0]?.eligible === false &&
+        appliedReopenResults[0]?.refusal_reason === "candidate_state_is_applied_not_verified"
     );
 
     const appliedLogs = await q(client).query(
@@ -1147,12 +1382,14 @@ async function main(): Promise<void> {
       if ((!eventId && !runId) || (eventId && runId)) throw new Error("revert requires exactly one of --event or --run");
       if (eventId && !UUID_RE.test(eventId)) throw new Error("revert --event is not a uuid");
       await cmdRevert(eventId, runId, hasCommit(flags));
+    } else if (cmd === "reopen") {
+      await cmdReopen(flags.get("event"), flags.get("reason"), hasCommit(flags));
     } else if (cmd === "report") {
       await cmdReport();
     } else if (cmd === "selftest") {
       await cmdSelftest();
     } else {
-      console.error("usage: corrections-cli.ts plan|quarantine|enqueue|claim|record|apply|revert|report|selftest ...");
+      console.error("usage: corrections-cli.ts plan|quarantine|enqueue|claim|record|apply|revert|reopen|report|selftest ...");
       process.exitCode = 2;
     }
   } catch (e) {

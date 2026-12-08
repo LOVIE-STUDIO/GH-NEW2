@@ -15,6 +15,7 @@ import {
   detectStaleText,
   diffCorrection,
   domainFamily,
+  validateCorrectedDescription,
   type StoredEventFacts,
 } from "./eventCorrections";
 
@@ -146,6 +147,60 @@ describe("correctionValuesEqual", () => {
       year: 1804,
       description: "Clean narrative without the stale year.",
     });
+  });
+});
+
+describe("validateCorrectedDescription", () => {
+  it("rejects free-text descriptions that are not a mechanical year-token swap", () => {
+    expect(validateCorrectedDescription(
+      STORED,
+      1908,
+      "In 1908, residents reported a ghost near Wellington.",
+    )).toBe(false);
+  });
+
+  it("accepts the stored description when every standalone old-year token is swapped", () => {
+    const stored: StoredEventFacts = {
+      ...STORED,
+      description: "In 1909 residents gathered; 1909 was remembered.",
+    };
+    expect(validateCorrectedDescription(
+      stored,
+      1908,
+      "In 1908 residents gathered; 1908 was remembered.",
+    )).toBe(true);
+    expect(validateCorrectedDescription(
+      stored,
+      1908,
+      "In 1908 residents gathered; 1909 was remembered.",
+    )).toBe(false);
+  });
+
+  it("rejects descriptions when the stored text has no standalone old-year token", () => {
+    expect(validateCorrectedDescription(
+      { ...STORED, description: "Residents reported a ghost near Wellington." },
+      1908,
+      "Residents reported a ghost near Wellington.",
+    )).toBe(false);
+    expect(validateCorrectedDescription(
+      { ...STORED, description: "Digits 19091 and 21909 are not standalone tokens." },
+      1908,
+      "Digits 19091 and 21909 are not standalone tokens.",
+    )).toBe(false);
+  });
+
+  it("uses absolute digits for BCE years", () => {
+    const bce: StoredEventFacts = {
+      title: "A battle",
+      description: "The battle occurred in 476 BCE.",
+      event_year: -476,
+    };
+    expect(validateCorrectedDescription(bce, -475, "The battle occurred in 475 BCE.")).toBe(true);
+    expect(validateCorrectedDescription(
+      { ...bce, description: "The battle occurred in 44 BCE.", event_year: -44 },
+      -43,
+      "The battle occurred in 43 BCE.",
+    )).toBe(false);
   });
 });
 
