@@ -435,10 +435,9 @@ export async function loadEventLearn(params: {
     longitude: number | null;
     display_name: string | null;
     continent: string | null;
-    retired_at: string | Date | null;
   }>(
     `SELECT e.description, e.title, e.event_year,
-            l.latitude, l.longitude, l.display_name, l.continent, e.retired_at
+            l.latitude, l.longitude, l.display_name, l.continent
      FROM events e
      LEFT JOIN locations l ON l.event_id = e.id
      WHERE e.id = $1::uuid AND e.status = 'validated'
@@ -642,9 +641,11 @@ export async function loadEventLearn(params: {
         reliability: number | null;
         n_models: number | null;
         avg_difficulty_score: string | number | null;
+        retired_at: string | Date | null;
       }>(
-        `SELECT r.reliability, d.n_models, d.avg_difficulty_score
+        `SELECT r.reliability, d.n_models, d.avg_difficulty_score, e.retired_at
          FROM event_reliability r
+         JOIN events e ON e.id = r.event_id
          LEFT JOIN ai_event_ai_difficulty d ON d.event_id = r.event_id
          WHERE r.event_id = $1::uuid
          LIMIT 1`,
@@ -657,7 +658,7 @@ export async function loadEventLearn(params: {
         aiGateOpen({
           reliability: gate?.reliability ?? null,
           validated: true,
-          retiredAt: row.retired_at,
+          retiredAt: gate?.retired_at ?? null,
         })
       ) {
         const aiRowsRes = await dbPool.query<DebriefAiPlay & Record<string, unknown>>(
