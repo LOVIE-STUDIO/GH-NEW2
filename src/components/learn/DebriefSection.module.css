@@ -1,0 +1,228 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card,
+.details {
+  border-radius: 14px;
+  background: var(--gh-modal-input-bg);
+  border: 0.5px solid var(--gh-modal-divider);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+}
+
+.cardHow {
+  border-left: 3px solid rgb(var(--gh-blue-rgb));
+}
+
+.cardLook {
+  border-left: 3px solid rgb(var(--gh-gold-rgb));
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: var(--font-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--gh-modal-text-primary);
+}
+
+.primaryLine {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: 1.45;
+  color: var(--gh-modal-text-primary);
+}
+
+.neutral,
+.coverage,
+.breakEven,
+.aiNotice {
+  margin: 0;
+  font-size: var(--font-xs);
+  line-height: 1.45;
+  color: var(--gh-modal-text-muted);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chipHit,
+.chipMiss,
+.chipUnknown,
+.usedPill,
+.unusedPill,
+.penaltyPill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: var(--font-2xs);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.chipHit {
+  color: rgb(var(--gh-success-rgb));
+  background: rgba(var(--gh-success-rgb), 0.14);
+  border: 0.5px solid rgba(var(--gh-success-rgb), 0.35);
+}
+
+.chipMiss {
+  color: rgb(var(--gh-gold-rgb));
+  background: rgba(var(--gh-gold-rgb), 0.14);
+  border: 0.5px solid rgba(var(--gh-gold-rgb), 0.35);
+}
+
+.chipUnknown {
+  color: var(--gh-modal-text-muted);
+  background: rgba(148, 163, 184, 0.14);
+  border: 0.5px solid rgba(148, 163, 184, 0.3);
+}
+
+.details {
+  overflow: hidden;
+}
+
+.summary {
+  cursor: pointer;
+  padding: 12px 14px;
+  font-size: var(--font-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--gh-modal-text-primary);
+  list-style-position: inside;
+}
+
+.detailsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 13px;
+}
+
+.hintRow,
+.aiCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 0 10px;
+  border-top: 0.5px solid var(--gh-modal-divider);
+}
+
+.hintRow:first-child,
+.aiCard:first-of-type {
+  border-top: none;
+}
+
+.hintHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hintLabel {
+  flex: 1 1 auto;
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--gh-modal-text-primary);
+}
+
+.usedPill {
+  color: rgb(var(--gh-success-rgb));
+  background: rgba(var(--gh-success-rgb), 0.12);
+}
+
+.unusedPill {
+  color: var(--gh-modal-text-muted);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.penaltyPill {
+  color: rgb(var(--gh-gold-rgb));
+  background: rgba(var(--gh-gold-rgb), 0.12);
+}
+
+.hintText {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: 1.45;
+  color: var(--gh-modal-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.lookGroup,
+.aiReasoning {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lookLabel {
+  margin: 0;
+  font-size: var(--font-2xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gh-modal-text-muted);
+}
+
+.lookList {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--font-sm);
+  line-height: 1.4;
+  color: var(--gh-modal-text-primary);
+}
+
+.aiReasoning p {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: 1.45;
+  color: var(--gh-modal-text-secondary);
+}
+
+.aiTitle {
+  margin: 0;
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--gh-modal-text-primary);
+}
+
+.aiLabel {
+  margin: 0;
+  font-size: var(--font-2xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgb(var(--gh-gold-rgb));
+}
+
+@media (min-width: 430px) {
+  .card,
+  .summary {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .detailsBody {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

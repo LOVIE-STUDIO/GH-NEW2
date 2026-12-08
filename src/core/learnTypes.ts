@@ -68,6 +68,121 @@ export type LearnMapPoint = {
   isCurrent: boolean;
 };
 
+export type DebriefYearDirection = "earlier" | "later" | "exact";
+
+export type DebriefCompassDirection =
+  | "north"
+  | "north-east"
+  | "east"
+  | "south-east"
+  | "south"
+  | "south-west"
+  | "west"
+  | "north-west";
+
+export type DebriefCoverage = "already_covered" | "missed" | "unknown" | "n/a";
+
+export type AnalyzeGuessInput = {
+  eventYear: number;
+  eventLat: number | null;
+  eventLng: number | null;
+  eventContinent: string | null;
+  guessYear: number | null;
+  guessLat: number | null;
+  guessLng: number | null;
+  guessContinent: string | null;
+  referenceYear: number;
+  penaltyWhenRate?: number;
+  penaltyWhereRate?: number;
+};
+
+export type DebriefGuessAnalysis = {
+  yearErrorSigned: number;
+  direction: DebriefYearDirection;
+  distanceKm: number;
+  compass: DebriefCompassDirection | null;
+  sameCentury: boolean;
+  sameDecade: boolean;
+  sameContinent: true | false | "unknown";
+  yearAccuracy: number;
+  locationAccuracy: number;
+  finalYearAccuracy: number;
+  finalLocationAccuracy: number;
+};
+
+export type DebriefHintInput = {
+  id: string;
+  tier: number;
+  type: "when" | "where";
+  content: string;
+  used: boolean;
+};
+
+export type DebriefHintReview = DebriefHintInput & {
+  penaltyRate: number;
+  coverage: DebriefCoverage;
+  breakEvenAccuracy: number | null;
+};
+
+export type ReviewHintsInput = {
+  eventYear: number;
+  eventLat: number | null;
+  eventLng: number | null;
+  eventContinent: string | null;
+  guessYear: number | null;
+  guessLat: number | null;
+  guessLng: number | null;
+  guessContinent: string | null;
+  referenceYear: number;
+  hints: readonly DebriefHintInput[];
+};
+
+export type DebriefOthersRow = {
+  yearError: number;
+  distanceKm: number;
+};
+
+export type DebriefOthersSummary = {
+  sampleSize: number;
+  medianYearError: number;
+  medianDistanceKm: number;
+};
+
+export type DebriefAiPlay = {
+  modelDisplayName: string;
+  guessYear: number | null;
+  distanceKm: number | null;
+  yearDiff: number | null;
+  hintsOff: boolean;
+  reasoning: string;
+};
+
+export type EventDebrief = {
+  analysis: DebriefGuessAnalysis | null;
+  hints: DebriefHintReview[];
+  others: DebriefOthersSummary | null;
+  ai: DebriefAiPlay[] | null;
+  aiDifficulty: number | null;
+};
+
+export type AssembleEventDebriefInput = {
+  eventYear: number;
+  eventLat: number | null;
+  eventLng: number | null;
+  eventContinent: string | null;
+  referenceYear: number;
+  guessYear: number | null;
+  guessLat: number | null;
+  guessLng: number | null;
+  guessContinent: string | null;
+  penaltyWhenRate: number;
+  penaltyWhereRate: number;
+  hints: readonly DebriefHintInput[];
+  othersRows: readonly DebriefOthersRow[];
+  ai: readonly DebriefAiPlay[] | null;
+  aiDifficulty: number | null;
+};
+
 // FUTURE (product owner, 2026-10-19): the AI players will be asked to explain
 // HOW they guessed the year / location of each event. That reasoning must be
 // stored and surfaced in this modal (extend EventLearnResponse + the
@@ -114,4 +229,5 @@ export type EventLearnResponse = {
    * current event has no coordinates.
    */
   mapPoints: LearnMapPoint[];
+  debrief?: EventDebrief;
 };

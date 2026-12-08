@@ -28,6 +28,7 @@ import { splitClueList } from "@/core/learnFormat";
 import { pointColor } from "@/core/learnMapColors";
 import { useEventLearn } from "./useEventLearn";
 import { EventFeedbackForm } from "./EventFeedbackForm";
+import { DebriefSection } from "./DebriefSection";
 import styles from "./EventLearnModal.module.css";
 
 const LearnLocationMap = dynamic(
@@ -178,6 +179,16 @@ export function EventLearnModal({
                 {t("retry")}
               </button>
             </div>
+          ) : null}
+
+          {data ? (
+            <DebriefSection
+              debrief={data.debrief ?? null}
+              yearItems={yearItems}
+              locationItems={locationItems}
+              yearLabel={yearLabel}
+              distanceUnit={distanceUnit}
+            />
           ) : null}
 
           {whatHappened ? (
