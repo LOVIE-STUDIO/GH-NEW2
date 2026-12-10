@@ -35,6 +35,10 @@ const nextConfig = {
         hostname: 'im.runware.ai',
       },
       {
+        protocol: 'https',
+        hostname: '**.supabase.co',
+      },
+      {
         // Event photos referenced by events.slug SEO pages (src/app/events/**)
         // are stored here — see SEO-BUILD-REVIVE-DIGTHEPAST-1118-616.
         protocol: 'https',

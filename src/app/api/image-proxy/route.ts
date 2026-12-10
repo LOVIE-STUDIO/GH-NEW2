@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isServableImageUrl } from "@/core/servableImage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED_HOST = "firebasestorage.googleapis.com";
 const ALLOWED_BUCKET_PATH = "/v0/b/historify-ai.firebasestorage.app/o/";
 
 function isAllowedUrl(url: URL): boolean {
-  return (
-    url.protocol === "https:" &&
-    url.hostname.toLowerCase() === ALLOWED_HOST &&
-    url.pathname.startsWith(ALLOWED_BUCKET_PATH)
-  );
+  if (url.protocol !== "https:" || !isServableImageUrl(url.toString())) return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "firebasestorage.googleapis.com") return url.pathname.startsWith(ALLOWED_BUCKET_PATH);
+  return host.endsWith(".supabase.co") && url.pathname.includes("/storage/v1/object/public/event-images/");
 }
 
 export async function GET(request: NextRequest) {

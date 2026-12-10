@@ -26,6 +26,7 @@ export type ImageGenRegistryEntry = {
 };
 
 const DEFAULT_SIZE: ImageGenSize = { width: 1024, height: 1024 };
+const PIPELINE_DEFAULT_SIZE: ImageGenSize = { width: 1360, height: 768 };
 
 // FLUX.1.1 [pro] / [pro] Ultra — schema: w/h int 256–1440, multipleOf 32.
 const BFL_PRO_SIZES: readonly ImageGenSize[] = [
@@ -72,11 +73,11 @@ export const IMAGE_GEN_REGISTRY: readonly ImageGenRegistryEntry[] = [
     provider: "runware",
     airId: "bfl:3@1",
     price_usd_est: 0.04,
-    nativeSizes: BFL_KONTEXT_SIZES,
-    defaultSize: DEFAULT_SIZE,
+    nativeSizes: [...BFL_KONTEXT_SIZES, PIPELINE_DEFAULT_SIZE],
+    defaultSize: PIPELINE_DEFAULT_SIZE,
     requiredKeyName: "RUNWARE_API_KEY",
     enabled: true,
-    notes: null,
+    notes: "pipeline default: 16:9 1360x768 webp",
   },
   {
     id: "bfl-flux-1-1-pro",
@@ -126,19 +127,9 @@ export const IMAGE_GEN_REGISTRY: readonly ImageGenRegistryEntry[] = [
     enabled: true,
     notes: null,
   },
-  {
-    id: "reve-image",
-    label: "Reve Image",
-    provider: "runware",
-    airId: null,
-    price_usd_est: 0.25,
-    nativeSizes: [{ width: 1024, height: 1024 }],
-    defaultSize: DEFAULT_SIZE,
-    requiredKeyName: "RUNWARE_API_KEY",
-    enabled: false,
-    notes: "AIR pending from owner",
-  },
 ];
+
+export const DEFAULT_IMAGE_GEN_MODEL_ID = "bfl-flux-1-kontext-pro";
 
 export function getImageGenModel(id: string): ImageGenRegistryEntry | undefined {
   return IMAGE_GEN_REGISTRY.find((m) => m.id === id);

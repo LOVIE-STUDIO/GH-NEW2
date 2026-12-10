@@ -115,7 +115,8 @@ export async function storeGeneratedEventImage(input: {
     throw new Error("provider image bytes unrecognized (not jpeg/png/gif/webp)");
   }
   await ensureEventImagesBucket();
-  const storagePath = `events/${input.scopeId}/${input.imageId}.jpg`;
+  const extension = contentType === "image/webp" ? "webp" : contentType === "image/png" ? "png" : contentType === "image/gif" ? "gif" : "jpg";
+  const storagePath = `events/${input.scopeId}/${input.imageId}.${extension}`;
   const publicUrl = await uploadToEventImagesBucket(storagePath, bytes, contentType);
   return {
     publicUrl,

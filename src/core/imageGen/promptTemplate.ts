@@ -5,15 +5,15 @@
 
 export const GENERATOR_POSITIVE_TEMPLATE =
   "Documentary photograph of {title}, {year}, {location}. " +
-  "Accurate shadows and era-appropriate lighting for the period. " +
-  "Historically accurate clothing, architecture and technology; " +
+  "Photorealistic documentary style, accurate shadows and era-appropriate lighting for the period. " +
+  "Historically accurate clothing, architecture, objects and technology for {year}; " +
   "natural expressions; consistent perspective; no digital artifacts. " +
-  "Any signage or text must be period-true and legible in the appropriate language.";
+  "No readable text, signage, logos, flags or insignia unless explicitly evidenced.";
 
 export const GENERATOR_NEGATIVE_TEMPLATE =
-  "text, watermark, logo, signature, modern objects, anachronistic clothing or vehicles, " +
-  "plastic skin, oversaturated colors, cartoon, painting, illustration, collage, " +
-  "multiple scenes, frame, border";
+  "readable text, signage, logos, flags, insignia, watermark, signature, modern objects, " +
+  "anachronistic clothing, vehicles, architecture or technology, plastic skin, oversaturated colors, " +
+  "cartoon, painting, illustration, collage, multiple scenes, frame, border";
 
 /** Signed integer year -> prompt text: negative years render as "N BCE". */
 export function formatPromptYear(year: number | null | undefined): string {

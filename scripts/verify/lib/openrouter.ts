@@ -104,14 +104,18 @@ export function buildChatBody(input: {
   messages: ChatMessage[];
   maxTokens: number;
   json?: boolean;
+  tokenCap?: number;
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: input.model,
     messages: input.messages,
     temperature: 0,
-    max_tokens: Math.min(Math.max(1, Math.floor(input.maxTokens)), OPENROUTER_MAX_TOKENS),
+    max_tokens: Math.min(Math.max(1, Math.floor(input.maxTokens)), input.tokenCap ?? OPENROUTER_MAX_TOKENS),
   };
-  if (input.json) body.response_format = { type: "json_object" };
+  if (input.json) {
+    body.response_format = { type: "json_object" };
+    body.reasoning = { exclude: true, effort: "low" };
+  }
   assertNoForbiddenModelParameters(body);
   return body;
 }
@@ -187,6 +191,7 @@ export async function callOpenRouter(input: {
   messages: ChatMessage[];
   maxTokens?: number;
   json?: boolean;
+  tokenCap?: number;
   allowPaid?: boolean;
   breakers?: ModelCircuitBreakers;
   fetchImpl?: typeof fetch;
@@ -216,6 +221,7 @@ export async function callOpenRouter(input: {
     messages: input.messages,
     maxTokens: input.maxTokens ?? 1200,
     json: input.json === true,
+    tokenCap: input.tokenCap,
   });
 
   await waitForOpenRouterSlot();

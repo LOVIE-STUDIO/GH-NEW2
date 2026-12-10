@@ -98,6 +98,22 @@ describe("storeGeneratedEventImage", () => {
     expect(opts.upsert).toBe(false);
   });
 
+  it("uses a .webp storage path when bytes sniff as webp", async () => {
+    fetchMock.mockResolvedValue(new Response(WEBP, { status: 200 }));
+    const s = makeSupabase({ buckets: [{ id: EVENT_IMAGES_BUCKET }] });
+    mockFns.createSupabaseServerClient.mockReturnValue(s.client);
+    const r = await storeGeneratedEventImage({
+      scopeId: "evt-1",
+      imageId: "log-webp",
+      providerUrl: "https://provider.example/i.webp",
+    });
+    expect(r.storagePath).toBe("events/evt-1/log-webp.webp");
+    expect(r.contentType).toBe("image/webp");
+    const [path, , opts] = s.upload.mock.calls[0] as [string, Uint8Array, Record<string, unknown>];
+    expect(path).toBe("events/evt-1/log-webp.webp");
+    expect(opts.contentType).toBe("image/webp");
+  });
+
   it("creates the bucket when absent", async () => {
     const s = makeSupabase({ buckets: [] });
     mockFns.createSupabaseServerClient.mockReturnValue(s.client);

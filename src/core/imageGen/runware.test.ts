@@ -70,7 +70,7 @@ describe("generateImageRunware", () => {
     expect(task.outputType).toBe("URL");
     expect(task.numberResults).toBe(1);
     expect(task.includeCost).toBe(true);
-    expect(task.outputFormat).toBe("JPG");
+    expect(task.outputFormat).toBe("WEBP");
     expect(task.width).toBe(1024);
     expect(task.height).toBe(1024);
     // bfl:2@1 supports neither steps nor CFGScale

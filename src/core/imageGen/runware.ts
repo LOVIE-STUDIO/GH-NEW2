@@ -166,7 +166,7 @@ export async function generateImageRunware(
     includeCost: true,
     width,
     height,
-    outputFormat: "JPG",
+    outputFormat: "WEBP",
   };
 
   if (steps !== undefined) task.steps = steps;

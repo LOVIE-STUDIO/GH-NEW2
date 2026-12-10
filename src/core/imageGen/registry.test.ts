@@ -25,12 +25,11 @@ const EXPECTED: Record<
   "bfl-flux-1-1-pro-ultra": { airId: "bfl:2@2", price: 0.06, enabled: true },
   "bfl-flux-1-kontext-max": { airId: "bfl:4@1", price: 0.08, enabled: true },
   "bfl-flux-1-schnell": { airId: "runware:100@1", price: 0.0006, enabled: true },
-  "reve-image": { airId: null, price: 0.25, enabled: false },
 };
 
 describe("IMAGE_GEN_REGISTRY", () => {
-  it("contains exactly the 6 seeded entries", () => {
-    expect(IMAGE_GEN_REGISTRY).toHaveLength(6);
+  it("contains exactly the 5 live seeded entries", () => {
+    expect(IMAGE_GEN_REGISTRY).toHaveLength(5);
     expect(IMAGE_GEN_REGISTRY.map((m) => m.id).sort()).toEqual(
       Object.keys(EXPECTED).sort()
     );
@@ -48,12 +47,13 @@ describe("IMAGE_GEN_REGISTRY", () => {
     }
   );
 
-  it("enabled entries all have an airId; disabled reve has none", () => {
-    for (const m of IMAGE_GEN_REGISTRY) {
-      if (m.enabled) expect(m.airId).not.toBeNull();
-    }
-    expect(getImageGenModel("reve-image")!.airId).toBeNull();
-    expect(getImageGenModel("reve-image")!.notes).toBe("AIR pending from owner");
+  it("enabled entries all have an airId and dead Reve is absent", () => {
+    for (const m of IMAGE_GEN_REGISTRY) expect(m.airId).not.toBeNull();
+    expect(getImageGenModel("reve-image")).toBeUndefined();
+  });
+
+  it("kontext-pro pipeline default is 16:9 1360x768", () => {
+    expect(getImageGenModel("bfl-flux-1-kontext-pro")!.defaultSize).toEqual({ width: 1360, height: 768 });
   });
 
   it("defaultSize is always a member of nativeSizes", () => {
@@ -111,12 +111,12 @@ describe("promptTemplate", () => {
     expect(GENERATOR_POSITIVE_TEMPLATE).toContain("{year}");
     expect(GENERATOR_POSITIVE_TEMPLATE).toContain("{location}");
     expect(GENERATOR_POSITIVE_TEMPLATE).toContain("Documentary photograph");
-    expect(GENERATOR_POSITIVE_TEMPLATE).toContain("period-true");
+    expect(GENERATOR_POSITIVE_TEMPLATE).toContain("No readable text");
   });
 
   it("negative template matches the spec list verbatim", () => {
     expect(GENERATOR_NEGATIVE_TEMPLATE).toBe(
-      "text, watermark, logo, signature, modern objects, anachronistic clothing or vehicles, plastic skin, oversaturated colors, cartoon, painting, illustration, collage, multiple scenes, frame, border"
+      "readable text, signage, logos, flags, insignia, watermark, signature, modern objects, anachronistic clothing, vehicles, architecture or technology, plastic skin, oversaturated colors, cartoon, painting, illustration, collage, multiple scenes, frame, border"
     );
   });
 

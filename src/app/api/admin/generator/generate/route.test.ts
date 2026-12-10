@@ -112,11 +112,11 @@ describe("POST /api/admin/generator/generate", () => {
     expect(mockFns.generateImageRunware).not.toHaveBeenCalled();
   });
 
-  it("400 model_disabled for reve-image (enabled=false, airId=null)", async () => {
+  it("400 unknown_model for dead reve-image registry entry", async () => {
     const res = await POST(req({ ...VALID_BODY, model_id: "reve-image" }));
     expect(res.status).toBe(400);
     const j = await res.json();
-    expect(j.error).toBe("model_disabled");
+    expect(j.error).toBe("unknown_model");
     expect(mockFns.generateImageRunware).not.toHaveBeenCalled();
   });
 
