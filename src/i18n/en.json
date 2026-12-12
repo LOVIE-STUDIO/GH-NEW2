@@ -445,6 +445,8 @@
     "rate_saved": "Saved",
     "this_round": "This Round",
     "total_penalty": "Total penalty",
+    "hint_cost_up_to": "up to",
+    "hint_cost_upto_note": "Cost is at most this; older events cost less.",
     "loading": "Loading...",
     "session_complete": "Game Over",
     "final_scores": "Final Scores",

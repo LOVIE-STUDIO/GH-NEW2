@@ -842,6 +842,7 @@ export default function PracticeGamePage() {
           hints={snapshot?.rounds?.[snapshot.currentRoundIndex]?.hints ?? []}
           isOpen={hintModalOpen}
           purchasedIds={hintResult.purchasedIds}
+          costLabelMode="upto"
           onClose={(result: HintPurchaseResult) => {
             setHintResult(result);
             setHintModalOpen(false);
