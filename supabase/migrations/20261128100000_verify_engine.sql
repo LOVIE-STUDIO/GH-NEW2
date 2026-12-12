@@ -1,0 +1,9 @@
+create table if not exists public.verify_settings (key text primary key, value text not null, updated_at timestamptz not null default now());
+insert into public.verify_settings(key,value) values ('verify_enabled','false'),('verify_write_fact_checks','false'),('verify_allow_paid','false'),('verify_daily_cap_calls','300'),('verify_run_cap_calls','60'),('verify_max_items_per_run','20'),('verify_concurrency','1'),('verify_daily_cap_usd','0'),('verify_run_cap_usd','0'),('verify_model_a',''),('verify_model_b',''),('verify_model_c','') on conflict (key) do nothing;
+create table if not exists public.verify_runs (id uuid primary key default gen_random_uuid(), started_at timestamptz not null default now(), finished_at timestamptz, trigger text not null default 'manual', mode text not null default 'dry', items_attempted int not null default 0, items_ok int not null default 0, items_deferred int not null default 0, calls_made int not null default 0, cost_usd numeric(10,5) not null default 0, halted boolean not null default false, halt_reason text, config jsonb not null default '{}'::jsonb);
+create table if not exists public.verify_verdicts (id bigint generated always as identity primary key, run_id uuid not null references public.verify_runs(id) on delete cascade, item_ref text not null, event_id uuid, role text not null, model text, verdict text, title_ok boolean, year_ok boolean, place_ok boolean, sources jsonb, proof jsonb, cost_usd numeric(10,5), latency_ms int, error_class text, created_at timestamptz not null default now());
+create index if not exists verify_verdicts_run_idx on public.verify_verdicts(run_id);
+create index if not exists verify_verdicts_item_idx on public.verify_verdicts(item_ref);
+alter table public.verify_settings enable row level security;
+alter table public.verify_runs enable row level security;
+alter table public.verify_verdicts enable row level security;

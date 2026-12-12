@@ -58,12 +58,32 @@ export function summarizeQuotaBucket(bucket: unknown): string {
  */
 export function summarizeChecks(checks: unknown): string {
   if (checks === null || checks === undefined) return "—";
-  const n = Array.isArray(checks)
-    ? checks.length
-    : typeof checks === "object"
-      ? Object.keys(checks).length
-      : -1;
-  if (n < 0) return "—";
+  if (typeof checks !== "object" || Array.isArray(checks)) {
+    const n = Array.isArray(checks) ? checks.length : -1;
+    return n < 0 ? "—" : `${n} flag${n === 1 ? "" : "s"}`;
+  }
+  const row = checks as Record<string, unknown>;
+  const obj = (value: unknown): Record<string, unknown> | null =>
+    value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const parts: string[] = [];
+  const narration = obj(row.narration);
+  if (narration) parts.push(`narration:${narration.pass === true ? "pass" : "fail"}`);
+  const panel = obj(row.panel);
+  if (panel) parts.push(`panel:${panel.pass === true ? "pass" : "fail"}`);
+  const imageGeneration = obj(row.image_generation);
+  if (imageGeneration) {
+    const variants = Array.isArray(imageGeneration.variants) ? imageGeneration.variants.length : 0;
+    parts.push(`image:${imageGeneration.pass === true ? "pass" : "fail"}/${variants}`);
+  }
+  const chrono = obj(row.chrono);
+  if (chrono) {
+    const categories = Array.isArray(chrono.held_categories) ? chrono.held_categories.join("+") : "";
+    parts.push(`chrono:${chrono.pass === true ? "clean" : chrono.held === true ? `held:${categories}` : "fail"}`);
+  }
+  const publishGate = obj(row.publish_gate);
+  if (publishGate) parts.push(`blind:${typeof publishGate.blind_verdict === "string" ? publishGate.blind_verdict : "—"}${publishGate.would_publish === true ? " would" : " blocked"}`);
+  if (parts.length > 0) return parts.join(" · ");
+  const n = Object.keys(row).length;
   return `${n} flag${n === 1 ? "" : "s"}`;
 }
 

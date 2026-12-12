@@ -1,0 +1,45 @@
+name: Verify Events
+
+concurrency:
+  group: verify-events
+  cancel-in-progress: true
+
+on:
+  schedule:
+    - cron: '41 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: 'Run retrieval/model probe only'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  verify-events:
+    name: Automated event verifier
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      SUPABASE_DB_CONNECTION: ${{ secrets.GH_SUPABASE_DB_CONNECTION }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Probe verifier adapters and models
+        if: inputs.probe == true
+        run: npx tsx scripts/verify/run-verify.ts --probe
+
+      - name: Run verifier events mode
+        if: github.event_name == 'schedule' || inputs.probe != true
+        run: npx tsx scripts/verify/run-verify.ts --events --write
