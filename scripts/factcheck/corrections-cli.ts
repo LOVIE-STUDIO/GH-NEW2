@@ -8,6 +8,7 @@
 //   npx tsx scripts/factcheck/corrections-cli.ts quarantine [--commit]
 //   npx tsx scripts/factcheck/corrections-cli.ts enqueue [--commit]
 //   npx tsx scripts/factcheck/corrections-cli.ts claim --worker <ID> [--n 8] [--lease-min 30]
+//   npx tsx scripts/factcheck/corrections-cli.ts propose --worker <ID> --file <proposals.json>
 //   npx tsx scripts/factcheck/corrections-cli.ts record --worker <ID> --file <result.json>
 //   npx tsx scripts/factcheck/corrections-cli.ts apply --worker <ID> [--max 8] [--commit]
 //   npx tsx scripts/factcheck/corrections-cli.ts revert --event <uuid> | --run <run_id> [--commit]
@@ -33,8 +34,10 @@ import {
   CORRECTION_MIN_SOURCES,
   CORRECTION_PROTOCOL,
   CORRECTION_REVIEW_PRIORITY,
+  CORRECTABLE_WRONG_VERDICTS,
   SOFT_REVIEW_VERDICTS,
   WRONG_EVENT_VERDICTS,
+  diffCorrection,
   applyCorrectionPatch,
   classifyCorrectionCandidate,
   correctionApplySkipReason,
@@ -42,11 +45,19 @@ import {
   countIndependentDomains,
   effectiveCorrectionPatch,
   parseCorrectionYear,
+  planCorrectionHintUpdates,
   validateCorrectedDescription,
   type ApplySkipReason,
+  type CorrectionHintRow,
   type CorrectionPatch,
   type StoredEventFacts,
+  type StoredPlaceFacts,
 } from "../../src/core/eventCorrections";
+import {
+  continentForCountryName,
+  parseStructuredCorrectionPlace,
+  validateCorrectionPlace,
+} from "../../src/core/placeCorrection";
 
 const ENV_CANDIDATES = [".env.local", "D:/GH-NEW2/.env.local"];
 for (const p of ENV_CANDIDATES) {
@@ -144,6 +155,8 @@ function asCorrectionPatch(value: unknown): CorrectionPatch {
   const year = parseCorrectionYear(value.year);
   if (year !== null) out.year = year;
   if (typeof value.description === "string") out.description = value.description;
+  const place = parseStructuredCorrectionPlace(value.place);
+  if (place !== null) out.place = place;
   return out;
 }
 
@@ -155,14 +168,41 @@ function eventFacts(row: Record<string, any>): StoredEventFacts {
   };
 }
 
-function logFacts(row: Record<string, any>): Record<string, unknown> {
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function locationFacts(row: Record<string, any>): Record<string, unknown> | null {
+  const id = row.location_id ?? row.locationId ?? (row.display_name != null || row.country != null ? row.id : null) ?? null;
+  if (id == null && row.display_name == null && row.country == null) return null;
+  return {
+    id: id == null ? null : String(id),
+    latitude: finiteNumber(row.latitude),
+    longitude: finiteNumber(row.longitude),
+    display_name: row.display_name ?? null,
+    country: row.country ?? null,
+    continent: row.continent ?? null,
+  };
+}
+
+function logFacts(
+  row: Record<string, any>,
+  location: Record<string, unknown> | null = locationFacts(row),
+  hints: Record<string, unknown>[] | null = null,
+): Record<string, unknown> {
   return {
     title: row.title ?? null,
     description: row.description ?? null,
     event_year: row.event_year ?? null,
     status: row.status ?? null,
     retired_at: row.retired_at ?? null,
+    location,
+    ...(hints === null ? {} : { hints }),
   };
+}
+
+function hintFactsForLog(rows: Record<string, any>[]): Record<string, unknown>[] {
+  return rows.map((row) => ({ id: String(row.id), content: row.content ?? null }));
 }
 
 function eventSourceHash(fields: { title: unknown; description: unknown; category: unknown; theme: unknown }): string {
@@ -184,13 +224,13 @@ async function loadWrongLatestRows(client: PoolClient | Pool): Promise<Record<st
      )
      select e.id as event_id, e.title, e.description, e.event_year, e.category, e.theme,
             e.status, e.retired_at,
-            loc.display_name, loc.country,
+            loc.id as location_id, loc.latitude, loc.longitude, loc.display_name, loc.country, loc.continent,
             latest.check_id, latest.verdict, latest.reliability, latest.n_sources,
             latest.corrected, latest.checker, latest.protocol, latest.checked_at
        from latest
        join public.events e on e.id = latest.event_id
        left join lateral (
-         select l.display_name, l.country from public.locations l where l.event_id = e.id limit 1
+         select l.* from public.locations l where l.event_id = e.id limit 1
        ) loc on true
       order by e.id`,
     [WRONG_EVENT_VERDICTS]
@@ -204,7 +244,13 @@ function classifyWrongRow(row: Record<string, any>) {
     retired: row.retired_at != null,
     stored: eventFacts(row),
     corrected: row.corrected,
-    storedPlace: { display_name: row.display_name ?? null, country: row.country ?? null },
+    storedPlace: {
+      display_name: row.display_name ?? null,
+      country: row.country ?? null,
+      continent: row.continent ?? null,
+      latitude: finiteNumber(row.latitude),
+      longitude: finiteNumber(row.longitude),
+    },
   });
 }
 
@@ -453,11 +499,11 @@ async function cmdClaim(worker: string, n: number, leaseMin: number): Promise<vo
   }
   const det = await q(pool).query(
     `select c.event_id, c.proposed, e.title, e.description, e.event_year,
-            loc.display_name, loc.country
+            loc.id as location_id, loc.latitude, loc.longitude, loc.display_name, loc.country, loc.continent
        from public.event_correction_candidates c
        join public.events e on e.id = c.event_id
        left join lateral (
-         select l.display_name, l.country from public.locations l where l.event_id = e.id limit 1
+         select l.* from public.locations l where l.event_id = e.id limit 1
        ) loc on true
       where c.event_id = any($1::uuid[])
       order by c.priority desc, c.event_id`,
@@ -472,6 +518,9 @@ async function cmdClaim(worker: string, n: number, leaseMin: number): Promise<vo
       location: row.display_name == null && row.country == null ? null : {
         display_name: row.display_name,
         country: row.country,
+        continent: row.continent,
+        latitude: row.latitude,
+        longitude: row.longitude,
       },
     },
     proposed: asCorrectionPatch(row.proposed),
@@ -546,6 +595,130 @@ function domainsFromSources(sources: unknown): string[] {
   }).filter((d) => d !== "");
 }
 
+async function proposeOne(client: PoolClient, worker: string, rec: RecordIn & { sources: SourceIn[] }): Promise<Record<string, unknown>> {
+  if (!(CORRECTABLE_WRONG_VERDICTS as readonly string[]).includes(rec.verdict)) {
+    return { event_id: rec.event_id, ok: false, error: "proposal verdict must be a correctable wrong verdict" };
+  }
+  if (!rec.corrected || !isObject(rec.corrected)) {
+    return { event_id: rec.event_id, ok: false, error: "proposal corrected object missing" };
+  }
+  const candRes = await q(client).query(
+    "select * from public.event_correction_candidates where event_id=$1 for update",
+    [rec.event_id]
+  );
+  if (candRes.rows.length === 0) return { event_id: rec.event_id, ok: false, error: "no correction candidate" };
+  const cand = candRes.rows[0];
+  if (cand.state !== "skipped" && cand.state !== "disputed") {
+    return { event_id: rec.event_id, ok: false, error: `candidate_state_${String(cand.state)}_not_stageable` };
+  }
+  const eventRes = await q(client).query(
+    `select e.title,e.description,e.event_year,e.status,e.retired_at,
+            loc.id as location_id,loc.latitude,loc.longitude,loc.display_name,loc.country,loc.continent
+       from public.events e
+       left join lateral (select l.* from public.locations l where l.event_id=e.id limit 1) loc on true
+      where e.id=$1`,
+    [rec.event_id]
+  );
+  if (eventRes.rows.length === 0) return { event_id: rec.event_id, ok: false, error: "event missing" };
+  const eventRow = eventRes.rows[0];
+  if (eventRow.retired_at == null) return { event_id: rec.event_id, ok: false, error: "event_not_quarantined" };
+  const storedPlace: StoredPlaceFacts = {
+    display_name: eventRow.display_name ?? null,
+    country: eventRow.country ?? null,
+    continent: eventRow.continent ?? null,
+    latitude: finiteNumber(eventRow.latitude),
+    longitude: finiteNumber(eventRow.longitude),
+  };
+  if (Object.prototype.hasOwnProperty.call(rec.corrected, "place")) {
+    const placeCheck = validateCorrectionPlace(rec.corrected.place, storedPlace);
+    if (!placeCheck.ok) return { event_id: rec.event_id, ok: false, error: placeCheck.reason };
+  }
+  const diff = diffCorrection(eventFacts(eventRow), rec.corrected, storedPlace);
+  if (diff.changedFields.length === 0) return { event_id: rec.event_id, ok: false, error: "no_actionable_correction" };
+
+  const domains = domainsFromSources(rec.sources);
+  const rel = computeReliability({
+    verdict: rec.verdict as FactCheckVerdict,
+    title_ok: rec.title_ok ?? null,
+    year_ok: rec.year_ok ?? null,
+    place_ok: rec.place_ok ?? null,
+    n_sources: rec.sources.length,
+    independentDomains: countIndependentDomains(domains),
+  });
+  const inserted = await q(client).query(
+    `insert into public.event_fact_checks
+       (event_id,run_id,protocol,verdict,title_ok,year_ok,place_ok,n_sources,sources,corrected,needs_recheck,reliability,checker)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13)
+     returning id`,
+    [
+      rec.event_id,
+      `${CORRECTION_PROTOCOL}-proposal-${worker}`,
+      `${CORRECTION_PROTOCOL}-proposal`,
+      rel.verdict,
+      rec.title_ok ?? null,
+      rec.year_ok ?? null,
+      rec.place_ok ?? null,
+      rec.sources.length,
+      JSON.stringify(rec.sources),
+      JSON.stringify(rec.corrected),
+      rel.needs_recheck,
+      rel.reliability,
+      worker,
+    ]
+  );
+  const priority = rec.sources.length >= CORRECTION_MIN_SOURCES
+    ? CORRECTION_CANDIDATE_PRIORITY_MULTI_SOURCE
+    : CORRECTION_CANDIDATE_PRIORITY_SINGLE_SOURCE;
+  await q(client).query(
+    `update public.event_correction_candidates
+        set source_check_id=$2, proposed=$3::jsonb, state='open', skip_reason=null, priority=$4,
+            claimed_by=null, claimed_at=null, lease_until=null, updated_at=now()
+      where event_id=$1`,
+    [rec.event_id, inserted.rows[0]?.id, JSON.stringify(diff.proposed), priority]
+  );
+  return {
+    event_id: rec.event_id,
+    ok: true,
+    proposal_check_id: inserted.rows[0]?.id ?? null,
+    proposed: diff.proposed,
+    changed_fields: diff.changedFields,
+    candidate_state: "open",
+  };
+}
+
+async function cmdPropose(worker: string, file: string): Promise<void> {
+  const raw = JSON.parse(readFileSync(resolve(file), "utf8"));
+  const items: unknown[] = Array.isArray(raw) ? raw : [];
+  if (items.length === 0) {
+    writeJson([{ ok: false, error: "input file is not a non-empty JSON array of proposals" }]);
+    process.exitCode = 1;
+    return;
+  }
+  const results: Record<string, unknown>[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const v = validateRecord(items[i], i);
+    if (!v.ok) {
+      results.push({ ok: false, error: v.error });
+      continue;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const r = await proposeOne(client, worker, v.rec);
+      if (r.ok === true) await client.query("commit");
+      else await client.query("rollback");
+      results.push(r);
+    } catch (e) {
+      await client.query("rollback").catch(() => {});
+      results.push({ event_id: (items[i] as RecordIn)?.event_id ?? null, ok: false, error: shortError(e) });
+    } finally {
+      client.release();
+    }
+  }
+  writeJson(results);
+  if (results.some((r) => r.ok !== true)) process.exitCode = 1;
+}
+
 async function recordOne(client: PoolClient, worker: string, rec: RecordIn & { sources: SourceIn[] }): Promise<Record<string, unknown>> {
   const candRes = await q(client).query(
     "select * from public.event_correction_candidates where event_id=$1 for update",
@@ -565,21 +738,35 @@ async function recordOne(client: PoolClient, worker: string, rec: RecordIn & { s
   }
 
   const eventRes = await q(client).query(
-    "select title, description, event_year from public.events where id=$1",
+    `select e.title, e.description, e.event_year,
+            loc.id as location_id, loc.latitude, loc.longitude, loc.display_name, loc.country, loc.continent
+       from public.events e
+       left join lateral (
+         select l.* from public.locations l where l.event_id = e.id limit 1
+       ) loc on true
+      where e.id=$1`,
     [rec.event_id]
   );
   if (eventRes.rows.length === 0) return { event_id: rec.event_id, ok: false, error: "event missing" };
   const before = eventFacts(eventRes.rows[0]);
+  const beforePlace: StoredPlaceFacts = {
+    display_name: eventRes.rows[0].display_name ?? null,
+    country: eventRes.rows[0].country ?? null,
+    continent: eventRes.rows[0].continent ?? null,
+    latitude: finiteNumber(eventRes.rows[0].latitude),
+    longitude: finiteNumber(eventRes.rows[0].longitude),
+  };
   const proposed = asCorrectionPatch(cand.proposed);
+  const afterPlace = proposed.place ?? beforePlace;
   const corrected = rec.corrected && isObject(rec.corrected) ? rec.corrected : null;
   const correctedDescription = corrected?.description;
   if (typeof correctedDescription === "string") {
-    const afterYear = parseCorrectionYear(proposed.year);
-    if (
-      afterYear === null ||
-      afterYear === before.event_year ||
-      !validateCorrectedDescription(before, afterYear, correctedDescription)
-    ) {
+    const afterYear = parseCorrectionYear(proposed.year) ?? before.event_year;
+    if (proposed.description !== undefined) {
+      if (typeof proposed.description !== "string" || correctedDescription.trim().replace(/\s+/g, " ") !== proposed.description.trim().replace(/\s+/g, " ")) {
+        return { event_id: rec.event_id, ok: false, error: "description_not_exact_proposed" };
+      }
+    } else if (!validateCorrectedDescription(before, afterYear, correctedDescription, beforePlace, afterPlace)) {
       return { event_id: rec.event_id, ok: false, error: "description_not_minimal_edit" };
     }
   }
@@ -601,7 +788,7 @@ async function recordOne(client: PoolClient, worker: string, rec: RecordIn & { s
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13)`,
     [
       rec.event_id,
-      `corr-v1-${worker}`,
+      `${CORRECTION_PROTOCOL}-${worker}`,
       CORRECTION_PROTOCOL,
       rel.verdict,
       rec.title_ok ?? null,
@@ -671,7 +858,7 @@ async function evaluateCandidate(client: PoolClient | Pool, eventId: string): Pr
   const res = await q(client).query(
     `select c.event_id, c.proposed, c.source_check_id, c.state,
             e.title, e.description, e.event_year, e.category, e.theme, e.status, e.retired_at,
-            loc.display_name, loc.country,
+            loc.id as location_id, loc.latitude, loc.longitude, loc.display_name, loc.country, loc.continent,
             src.verdict as source_verdict, src.corrected as source_corrected, src.checker as source_checker,
             latest.id as latest_check_id, latest.protocol as latest_protocol, latest.verdict as latest_verdict,
             latest.reliability as latest_reliability, latest.n_sources as latest_n_sources,
@@ -685,7 +872,7 @@ async function evaluateCandidate(client: PoolClient | Pool, eventId: string): Pr
           order by f.checked_at desc, f.id desc limit 1
        ) latest on true
        left join lateral (
-         select l.display_name, l.country from public.locations l where l.event_id = e.id limit 1
+         select l.* from public.locations l where l.event_id = e.id limit 1
        ) loc on true
       where c.event_id = $1`,
     [eventId]
@@ -697,16 +884,37 @@ async function evaluateCandidate(client: PoolClient | Pool, eventId: string): Pr
   const effectivePatch = effectiveCorrectionPatch(proposed, latestCorrected);
   const before = eventFacts(row);
   const after = applyCorrectionPatch(before, effectivePatch);
+  const storedPlace: StoredPlaceFacts = {
+    display_name: row.display_name ?? null,
+    country: row.country ?? null,
+    continent: row.continent ?? null,
+    latitude: finiteNumber(row.latitude),
+    longitude: finiteNumber(row.longitude),
+  };
+  const afterPlace: StoredPlaceFacts = effectivePatch.place
+    ? {
+        ...effectivePatch.place,
+        continent: continentForCountryName(effectivePatch.place.country, effectivePatch.place.latitude, effectivePatch.place.longitude),
+      }
+    : storedPlace;
   const hints = await q(client).query(
-    "select content from public.hints where event_id=$1",
+    "select id,type,tier,content,metadata,display_order from public.hints where event_id=$1 order by display_order,id",
     [eventId]
   );
+  const hintRows = hints.rows as CorrectionHintRow[];
   const hintContents = hints.rows.map((h) => String(h.content ?? ""));
+  const hintPlan = planCorrectionHintUpdates({
+    hintRows,
+    before,
+    after,
+    beforePlace: storedPlace,
+    afterPlace,
+  });
   const independentDomains = countIndependentDomains(domainsFromSources(row.latest_sources));
 
   const failures: string[] = [];
   if (row.state !== "verified") failures.push("candidate_not_verified");
-  if (row.latest_protocol !== CORRECTION_PROTOCOL) failures.push("latest_not_corr_v1");
+  if (row.latest_protocol !== CORRECTION_PROTOCOL) failures.push("latest_not_corr_v2");
   if (row.latest_verdict !== "TRUE") failures.push("latest_not_true");
   if (Number(row.latest_reliability) < RELIABILITY_PLAY_MIN) failures.push("reliability_below_play_min");
   if (Number(row.latest_n_sources) < CORRECTION_MIN_SOURCES) failures.push("fewer_than_two_sources");
@@ -715,23 +923,29 @@ async function evaluateCandidate(client: PoolClient | Pool, eventId: string): Pr
   if (!correctionValuesEqual(proposed, latestCorrected)) failures.push("corrected_differs_from_proposed");
 
   const correctedDescriptionSupplied = typeof latestCorrected?.description === "string" && latestCorrected.description.trim() !== "";
-  const skipReason = correctionApplySkipReason({
+  let skipReason: ApplySkipReason | null = correctionApplySkipReason({
     before,
     after,
     proposed: isObject(row.proposed) ? row.proposed : {},
     sourceCorrected: row.source_corrected,
     sourceVerdict: String(row.source_verdict),
-    storedPlace: { display_name: row.display_name ?? null, country: row.country ?? null },
+    storedPlace,
     hintContents,
     correctedDescriptionSupplied,
   });
+  if (skipReason === null && hintPlan.staleContents.length > 0) skipReason = "stale_hints";
 
   return {
     event_id: eventId,
     row,
     proposed,
+    effective_patch: effectivePatch,
     before,
     after,
+    stored_place: storedPlace,
+    after_place: afterPlace,
+    hint_rows: hints.rows,
+    hint_plan: hintPlan,
     independent_domains: independentDomains,
     failures,
     skip_reason: skipReason,
@@ -739,25 +953,66 @@ async function evaluateCandidate(client: PoolClient | Pool, eventId: string): Pr
   };
 }
 
-async function countTranslationsBecameStale(
-  client: PoolClient,
-  eventId: string,
-  beforeRow: Record<string, any>,
-  after: StoredEventFacts
-): Promise<number> {
-  const oldHash = eventSourceHash(beforeRow);
-  const newHash = eventSourceHash({
-    title: after.title,
-    description: after.description,
-    category: beforeRow.category,
-    theme: beforeRow.theme,
+function locationSourceHash(fields: { display_name: unknown; country: unknown }): string {
+  const joined = [fields.display_name, fields.country]
+    .map((v) => (v == null ? "" : String(v)))
+    .join("\u241f");
+  return createHash("sha256").update(joined, "utf8").digest("hex");
+}
+
+function hintSourceHash(content: unknown): string {
+  return createHash("sha256").update(content == null ? "" : String(content), "utf8").digest("hex");
+}
+
+async function translationRowsBecameStale(input: {
+  client: PoolClient;
+  eventId: string;
+  beforeRow: Record<string, any>;
+  after: StoredEventFacts;
+  beforePlace: StoredPlaceFacts;
+  afterPlace: StoredPlaceFacts;
+  locationId: string | null;
+  hintUpdates: { id: string; before: string; after: string }[];
+}): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { event: [], location: [], hint: [] };
+  const oldEventHash = eventSourceHash(input.beforeRow);
+  const newEventHash = eventSourceHash({
+    title: input.after.title,
+    description: input.after.description,
+    category: input.beforeRow.category,
+    theme: input.beforeRow.theme,
   });
-  if (oldHash === newHash) return 0;
-  const res = await q(client).query(
-    "select count(*)::int as n from public.event_translations where event_id=$1 and source_hash=$2 and source_hash<>$3",
-    [eventId, oldHash, newHash]
-  );
-  return Number(res.rows[0]?.n ?? 0);
+  if (oldEventHash !== newEventHash) {
+    const res = await q(input.client).query(
+      "select id,language_code from public.event_translations where event_id=$1 and source_hash=$2 and source_hash<>$3 order by language_code,id",
+      [input.eventId, oldEventHash, newEventHash]
+    );
+    out.event = res.rows;
+  }
+
+  const oldLocationHash = locationSourceHash(input.beforePlace);
+  const newLocationHash = locationSourceHash(input.afterPlace);
+  if (input.locationId && oldLocationHash !== newLocationHash) {
+    const res = await q(input.client).query(
+      "select id,language_code from public.location_translations where location_id=$1 and source_hash=$2 and source_hash<>$3 order by language_code,id",
+      [input.locationId, oldLocationHash, newLocationHash]
+    );
+    out.location = res.rows;
+  }
+
+  const hintRows: Record<string, unknown>[] = [];
+  for (const update of input.hintUpdates) {
+    const oldHash = hintSourceHash(update.before);
+    const newHash = hintSourceHash(update.after);
+    if (oldHash === newHash) continue;
+    const res = await q(input.client).query(
+      "select id,hint_id,language_code from public.hint_translations where hint_id=$1 and source_hash=$2 and source_hash<>$3 order by language_code,id",
+      [update.id, oldHash, newHash]
+    );
+    hintRows.push(...res.rows);
+  }
+  out.hint = hintRows;
+  return out;
 }
 
 async function applyEvaluation(
@@ -767,7 +1022,8 @@ async function applyEvaluation(
   runId: string
 ): Promise<Record<string, any>> {
   const row = evaluation.row;
-  const beforeLog = logFacts(row);
+  const beforeHints = Array.isArray(evaluation.hint_rows) ? evaluation.hint_rows : [];
+  const beforeLog = logFacts(row, locationFacts(row), hintFactsForLog(beforeHints));
   const upd = await q(client).query(
     `update public.events
         set title=$2, event_year=$3, description=$4, retired_at=null, status='validated'
@@ -777,7 +1033,45 @@ async function applyEvaluation(
   );
   if ((upd.rowCount ?? 0) === 0) throw new Error("event update affected zero rows");
   const afterRow = upd.rows[0];
-  const staleTranslations = await countTranslationsBecameStale(client, evaluation.event_id, row, evaluation.after);
+
+  let afterLocation = locationFacts(row);
+  if (evaluation.effective_patch?.place) {
+    if (!row.location_id) throw new Error("place correction target location row missing");
+    const place = evaluation.after_place;
+    const locUpd = await q(client).query(
+      `update public.locations
+          set latitude=$2, longitude=$3, display_name=$4, country=$5, continent=$6
+        where id=$1 and event_id=$7
+        returning id as location_id, latitude, longitude, display_name, country, continent`,
+      [row.location_id, place.latitude, place.longitude, place.display_name, place.country, place.continent, evaluation.event_id]
+    );
+    if ((locUpd.rowCount ?? 0) !== 1) throw new Error("place correction location update did not affect exactly one row");
+    afterLocation = locationFacts(locUpd.rows[0]);
+  }
+
+  const hintUpdates = Array.isArray(evaluation.hint_plan?.updates) ? evaluation.hint_plan.updates : [];
+  const afterHintById = new Map<string, Record<string, unknown>>();
+  for (const hint of beforeHints) afterHintById.set(String(hint.id), { id: String(hint.id), content: hint.content ?? null });
+  for (const update of hintUpdates) {
+    const hintUpd = await q(client).query(
+      "update public.hints set content=$2 where id=$1 and event_id=$3 returning id,content",
+      [update.id, update.after, evaluation.event_id]
+    );
+    if ((hintUpd.rowCount ?? 0) !== 1) throw new Error("deterministic hint update did not affect exactly one row");
+    afterHintById.set(String(update.id), { id: String(update.id), content: hintUpd.rows[0]?.content ?? update.after });
+  }
+  const afterHints = [...afterHintById.values()];
+  const afterLog = logFacts(afterRow, afterLocation, afterHints);
+  const staleTranslations = await translationRowsBecameStale({
+    client,
+    eventId: evaluation.event_id,
+    beforeRow: row,
+    after: evaluation.after,
+    beforePlace: evaluation.stored_place,
+    afterPlace: evaluation.after_place,
+    locationId: row.location_id == null ? null : String(row.location_id),
+    hintUpdates,
+  });
   const log = await q(client).query(
     `insert into public.event_correction_log
        (run_id, event_id, action, before, after, check_id, applied_by)
@@ -787,7 +1081,7 @@ async function applyEvaluation(
       runId,
       evaluation.event_id,
       JSON.stringify(beforeLog),
-      JSON.stringify(logFacts(afterRow)),
+      JSON.stringify(afterLog),
       row.latest_check_id,
       worker,
     ]
@@ -800,7 +1094,8 @@ async function applyEvaluation(
     event_id: evaluation.event_id,
     log_id: log.rows[0]?.id ?? null,
     before: beforeLog,
-    after: logFacts(afterRow),
+    after: afterLog,
+    hint_updates: hintUpdates,
     translation_rows_became_stale: staleTranslations,
   };
 }
@@ -830,8 +1125,14 @@ async function cmdApply(worker: string, max: number, commit: boolean): Promise<v
         applied.push({
           event_id: eventId,
           would_apply: true,
-          before: logFacts(evaluation.row),
-          after: { ...evaluation.after, status: "validated", retired_at: null },
+          before: logFacts(evaluation.row, locationFacts(evaluation.row), hintFactsForLog(evaluation.hint_rows ?? [])),
+          after: {
+            ...evaluation.after,
+            status: "validated",
+            retired_at: null,
+            location: evaluation.after_place,
+          },
+          hint_updates: evaluation.hint_plan?.updates ?? [],
         });
       }
       continue;
@@ -909,6 +1210,52 @@ async function revertRowsInClient(client: PoolClient, rows: Record<string, any>[
       ]
     );
     const restored = upd.rows[0];
+    const originalLocation = isObject(originalBefore.location) ? originalBefore.location : null;
+    const currentLocationRes = await q(client).query(
+      "select id as location_id,latitude,longitude,display_name,country,continent from public.locations where event_id=$1 limit 1",
+      [row.event_id]
+    );
+    const currentLocation = currentLocationRes.rows[0] ? locationFacts(currentLocationRes.rows[0]) : null;
+    let restoredLocation = currentLocation;
+    if (originalLocation?.id) {
+      const locUpd = await q(client).query(
+        `update public.locations
+            set latitude=$2, longitude=$3, display_name=$4, country=$5, continent=$6
+          where id=$1 and event_id=$7
+          returning id as location_id,latitude,longitude,display_name,country,continent`,
+        [
+          originalLocation.id,
+          finiteNumber(originalLocation.latitude),
+          finiteNumber(originalLocation.longitude),
+          originalLocation.display_name ?? null,
+          originalLocation.country ?? null,
+          originalLocation.continent ?? null,
+          row.event_id,
+        ]
+      );
+      if ((locUpd.rowCount ?? 0) !== 1) throw new Error("location restore did not affect exactly one row");
+      restoredLocation = locationFacts(locUpd.rows[0]);
+    }
+
+    const originalHints = Array.isArray(originalBefore.hints) ? originalBefore.hints : [];
+    const currentHintsRes = await q(client).query(
+      "select id,content from public.hints where event_id=$1 order by display_order,id",
+      [row.event_id]
+    );
+    for (const hint of originalHints) {
+      if (!isObject(hint) || typeof hint.id !== "string") continue;
+      const hintUpd = await q(client).query(
+        "update public.hints set content=$2 where id=$1 and event_id=$3",
+        [hint.id, hint.content ?? null, row.event_id]
+      );
+      if ((hintUpd.rowCount ?? 0) !== 1) throw new Error("hint restore did not affect exactly one row");
+    }
+    const restoredHintsRes = await q(client).query(
+      "select id,content from public.hints where event_id=$1 order by display_order,id",
+      [row.event_id]
+    );
+    const currentLog = logFacts(current, currentLocation, hintFactsForLog(currentHintsRes.rows));
+    const restoredLog = logFacts(restored, restoredLocation, hintFactsForLog(restoredHintsRes.rows));
     const ins = await q(client).query(
       `insert into public.event_correction_log
          (run_id,event_id,action,before,after,check_id,applied_by)
@@ -917,8 +1264,8 @@ async function revertRowsInClient(client: PoolClient, rows: Record<string, any>[
       [
         runId,
         row.event_id,
-        JSON.stringify(logFacts(current)),
-        JSON.stringify(logFacts(restored)),
+        JSON.stringify(currentLog),
+        JSON.stringify(restoredLog),
         row.check_id ?? null,
         "corrections-cli",
       ]
@@ -932,7 +1279,7 @@ async function revertRowsInClient(client: PoolClient, rows: Record<string, any>[
       "update public.event_correction_candidates set state='reverted', claimed_by=null, claimed_at=null, lease_until=null, updated_at=now() where event_id=$1",
       [row.event_id]
     );
-    out.push({ event_id: row.event_id, applied_log_id: row.id, revert_log_id: revertLogId, restored: logFacts(restored) });
+    out.push({ event_id: row.event_id, applied_log_id: row.id, revert_log_id: revertLogId, restored: restoredLog });
   }
   return out;
 }
@@ -1198,20 +1545,36 @@ async function cmdSelftest(): Promise<void> {
   try {
     await client.query("begin");
     const picked = await q(client).query(
-      `select e.id,e.title,e.description,e.event_year,e.category,e.theme,e.status,e.retired_at
+      `select e.id,e.title,e.description,e.event_year,e.category,e.theme,e.status,e.retired_at,
+              loc.id as location_id,loc.latitude,loc.longitude,loc.display_name,loc.country,loc.continent
          from public.events e
+         join lateral (
+           select l.* from public.locations l where l.event_id=e.id limit 1
+         ) loc on true
         where e.status='validated' and e.retired_at is null
+          and loc.country in ('United Kingdom','England')
           and not exists (select 1 from public.event_correction_candidates c where c.event_id=e.id)
+          and position(lower(split_part(coalesce(loc.display_name,''),',',1)) in lower(coalesce(e.title,'')||' '||coalesce(e.description,'')))=0
+          and not exists (
+            select 1 from public.hints h
+             where h.event_id=e.id
+               and lower(h.content) like '%'||lower(split_part(coalesce(loc.display_name,''),',',1))||'%'
+          )
         order by e.id limit 1`
     );
     assert("picked_in_play_event_without_candidate", picked.rows.length === 1);
     if (picked.rows.length !== 1) throw new Error("selftest could not pick an event");
     const original = picked.rows[0];
-    const proposed = { description: `${original.description ?? ""} [selftest-correction]` };
+    const country = String(original.country ?? "United Kingdom");
+    const london = { display_name: `London selftest, ${country}`, country, latitude: 51.5072, longitude: -0.1276 };
+    const manchester = { display_name: `Manchester selftest, ${country}`, country, latitude: 53.4808, longitude: -2.2426 };
+    const useLondon = Number(original.latitude) !== london.latitude || Number(original.longitude) !== london.longitude;
+    const proposedPlace = useLondon ? london : manchester;
+    const proposed = { place: proposedPlace };
     const sourceInsert = await q(client).query(
       `insert into public.event_fact_checks
          (event_id,run_id,protocol,verdict,title_ok,year_ok,place_ok,n_sources,sources,corrected,needs_recheck,reliability,checker)
-       values ($1,'selftest-run','corr-selftest-source','FALSE',false,true,true,2,$2::jsonb,$3::jsonb,false,0,'selftest-a')
+       values ($1,'selftest-run','corr-selftest-source','WRONG_PLACE',true,true,false,2,$2::jsonb,$3::jsonb,false,0,'selftest-a')
        returning id`,
       [
         original.id,
@@ -1299,7 +1662,7 @@ async function cmdSelftest(): Promise<void> {
 
     const evaluation = await evaluateCandidate(client, original.id);
     assert("apply_evaluation_eligible", evaluation.eligible === true && evaluation.skip_reason == null,
-      evaluation.eligible === true ? undefined : evaluation.failures?.join(","));
+      evaluation.eligible === true && evaluation.skip_reason == null ? undefined : `failures=${(evaluation.failures ?? []).join(",")};skip=${String(evaluation.skip_reason ?? "none")}`);
     const applied = await applyEvaluation(client, evaluation, "selftest-b", "selftest-apply-run");
     const changed = await q(client).query(
       "select title,description,event_year,status,retired_at from public.events where id=$1",
@@ -1307,9 +1670,27 @@ async function cmdSelftest(): Promise<void> {
     );
     assert(
       "apply_changed_event",
-      changed.rows[0]?.description === proposed.description &&
+      changed.rows[0]?.description === original.description &&
         changed.rows[0]?.title === original.title &&
         changed.rows[0]?.event_year === original.event_year
+    );
+    const changedLocation = await q(client).query(
+      "select latitude,longitude,display_name,country,continent from public.locations where id=$1",
+      [original.location_id]
+    );
+    assert(
+      "apply_changed_location_and_continent",
+      Number(changedLocation.rows[0]?.latitude) === proposedPlace.latitude &&
+        Number(changedLocation.rows[0]?.longitude) === proposedPlace.longitude &&
+        changedLocation.rows[0]?.display_name === proposedPlace.display_name &&
+        changedLocation.rows[0]?.country === proposedPlace.country &&
+        changedLocation.rows[0]?.continent === "Europe"
+    );
+    assert(
+      "apply_log_includes_location_facts",
+      isObject(applied.before?.location) && isObject(applied.after?.location) &&
+        applied.after.location.latitude === proposedPlace.latitude &&
+        applied.after.location.longitude === proposedPlace.longitude
     );
 
     const appliedReopenRows = await selectReopenRows(client, [original.id], true);
@@ -1336,6 +1717,18 @@ async function cmdSelftest(): Promise<void> {
         restored.rows[0]?.event_year === original.event_year &&
         restored.rows[0]?.status === original.status &&
         String(restored.rows[0]?.retired_at ?? null) === String(original.retired_at ?? null)
+    );
+    const restoredLocation = await q(client).query(
+      "select latitude,longitude,display_name,country,continent from public.locations where id=$1",
+      [original.location_id]
+    );
+    assert(
+      "revert_restored_original_location_exactly",
+      Number(restoredLocation.rows[0]?.latitude) === Number(original.latitude) &&
+        Number(restoredLocation.rows[0]?.longitude) === Number(original.longitude) &&
+        restoredLocation.rows[0]?.display_name === original.display_name &&
+        restoredLocation.rows[0]?.country === original.country &&
+        restoredLocation.rows[0]?.continent === original.continent
     );
     await client.query("rollback");
     assert("transaction_rolled_back", true);
@@ -1367,6 +1760,11 @@ async function main(): Promise<void> {
       const worker = flags.get("worker");
       if (!worker) throw new Error("claim requires --worker");
       await cmdClaim(worker, Number(flags.get("n") ?? 8), Number(flags.get("lease-min") ?? 30));
+    } else if (cmd === "propose") {
+      const worker = flags.get("worker");
+      const file = flags.get("file");
+      if (!worker || !file) throw new Error("propose requires --worker and --file");
+      await cmdPropose(worker, file);
     } else if (cmd === "record") {
       const worker = flags.get("worker");
       const file = flags.get("file");
@@ -1389,7 +1787,7 @@ async function main(): Promise<void> {
     } else if (cmd === "selftest") {
       await cmdSelftest();
     } else {
-      console.error("usage: corrections-cli.ts plan|quarantine|enqueue|claim|record|apply|revert|reopen|report|selftest ...");
+      console.error("usage: corrections-cli.ts plan|quarantine|enqueue|claim|propose|record|apply|revert|reopen|report|selftest ...");
       process.exitCode = 2;
     }
   } catch (e) {

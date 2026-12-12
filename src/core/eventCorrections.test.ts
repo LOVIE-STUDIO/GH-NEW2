@@ -75,7 +75,7 @@ describe("classifyCorrectionCandidate eligibility", () => {
       storedPlace: { display_name: "Wellington, New Zealand", country: "New Zealand" },
       corrected: { title: "Another title", place: "Auckland, New Zealand" },
     });
-    expect(r).toEqual({ state: "skipped", skip_reason: "place_change_unsupported" });
+    expect(r).toEqual({ state: "skipped", skip_reason: "invalid_place_correction" });
   });
 
   it("does not skip a place key that exactly restates the stored display name", () => {
@@ -87,6 +87,50 @@ describe("classifyCorrectionCandidate eligibility", () => {
       corrected: { year: 1908, place: "Wellington, New Zealand" },
     });
     expect(r.state).toBe("open");
+  });
+
+  it("opens a valid structured place correction instead of rejecting place changes", () => {
+    const place = {
+      display_name: "Auckland, New Zealand",
+      country: "New Zealand",
+      latitude: -36.8509,
+      longitude: 174.7645,
+    };
+    const r = classifyCorrectionCandidate({
+      verdict: "WRONG_PLACE",
+      retired: true,
+      stored: STORED,
+      storedPlace: {
+        display_name: "Wellington, New Zealand",
+        country: "New Zealand",
+        latitude: -41.2865,
+        longitude: 174.7762,
+      },
+      corrected: { place },
+    });
+    expect(r).toEqual({ state: "open", proposed: { place }, changedFields: ["place"] });
+  });
+
+  it("opens a combined valid structured place and year correction", () => {
+    const place = {
+      display_name: "Auckland, New Zealand",
+      country: "New Zealand",
+      latitude: -36.8509,
+      longitude: 174.7645,
+    };
+    const r = classifyCorrectionCandidate({
+      verdict: "FALSE",
+      retired: true,
+      stored: STORED,
+      storedPlace: {
+        display_name: "Wellington, New Zealand",
+        country: "New Zealand",
+        latitude: -41.2865,
+        longitude: 174.7762,
+      },
+      corrected: { year: 1908, place },
+    });
+    expect(r).toEqual({ state: "open", proposed: { year: 1908, place }, changedFields: ["year", "place"] });
   });
 
   it("skips missing, equal, or non-actionable corrections", () => {
@@ -287,6 +331,56 @@ describe("correctionApplySkipReason", () => {
       hintContents: ["A hint still says 1909."],
       correctedDescriptionSupplied: false,
     })).toBe("stale_text");
+  });
+
+  it("accepts a valid same-country structured place correction", () => {
+    const storedPlace = {
+      display_name: "Wellington, New Zealand",
+      country: "New Zealand",
+      latitude: -41.2865,
+      longitude: 174.7762,
+    };
+    const place = {
+      display_name: "Auckland, New Zealand",
+      country: "New Zealand",
+      latitude: -36.8509,
+      longitude: 174.7645,
+    };
+    expect(correctionApplySkipReason({
+      before: STORED,
+      after: { ...STORED, description: "Residents reported a ghost in 1909." },
+      proposed: { place },
+      sourceCorrected: { place },
+      sourceVerdict: "WRONG_PLACE",
+      storedPlace,
+      hintContents: [],
+      correctedDescriptionSupplied: true,
+    })).toBeNull();
+  });
+
+  it("requires image review when a structured place correction changes country", () => {
+    const storedPlace = {
+      display_name: "Wellington, New Zealand",
+      country: "New Zealand",
+      latitude: -41.2865,
+      longitude: 174.7762,
+    };
+    const place = {
+      display_name: "Sydney, Australia",
+      country: "Australia",
+      latitude: -33.8688,
+      longitude: 151.2093,
+    };
+    expect(correctionApplySkipReason({
+      before: STORED,
+      after: STORED,
+      proposed: { place },
+      sourceCorrected: { place },
+      sourceVerdict: "WRONG_PLACE",
+      storedPlace,
+      hintContents: [],
+      correctedDescriptionSupplied: false,
+    })).toBe("image_review_pending");
   });
 });
 
