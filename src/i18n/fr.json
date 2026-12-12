@@ -445,6 +445,8 @@
     "rate_saved": "Enregistré",
     "this_round": "Cette manche",
     "total_penalty": "Pénalité totale",
+    "hint_cost_up_to": "jusqu’à",
+    "hint_cost_upto_note": "Le coût est au maximum celui-ci ; les événements plus anciens coûtent moins.",
     "loading": "Chargement...",
     "session_complete": "Partie terminée",
     "final_scores": "Scores finaux",

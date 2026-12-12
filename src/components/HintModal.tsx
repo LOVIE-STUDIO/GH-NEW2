@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { formatDistance, getDistanceUnitPreference, type DistanceUnit } from "@/lib/distance";
 import type { EventHint } from "@/core/types";
 import { TIER_PENALTY_RATE, TIER_PENALTY_XP } from "@/core/hintPenalties";
+import { formatHintCostLabel, type HintCostLabelMode } from "@/core/hintCostLabel";
 import WhereIcon from "@/components/icons/WhereIcon";
 import WhenIcon from "@/components/icons/WhenIcon";
 import styles from "./HintModal.module.css";
@@ -22,6 +23,7 @@ export type HintModalProps = {
   isOpen: boolean;
   onClose: (result: HintPurchaseResult) => void;
   purchasedIds: string[];
+  costLabelMode?: HintCostLabelMode;
 };
 
 // Tier penalty mapping (constructed from the single source of truth in @/core/hintPenalties)
@@ -135,11 +137,14 @@ function getRevealedText(hint: EventHint, t: (key: string, values?: Record<strin
   return hint.content;
 }
 
-export function HintModal({ hints, isOpen, onClose, purchasedIds }: HintModalProps) {
+export function HintModal({ hints, isOpen, onClose, purchasedIds, costLabelMode = "legacy" }: HintModalProps) {
   const t = useTranslations('game');
   const distanceUnit = getDistanceUnitPreference();
   const [purchased, setPurchased] = useState<Set<string>>(new Set(purchasedIds));
   const [activeTab, setActiveTab] = useState<TabType>("when");
+
+  const formatCost = (cost: number, discounted: boolean): string =>
+    formatHintCostLabel(cost, costLabelMode, discounted, t('hint_cost_up_to'));
 
   // Reset purchased set when modal opens
   useEffect(() => {
@@ -258,8 +263,11 @@ export function HintModal({ hints, isOpen, onClose, purchasedIds }: HintModalPro
             <div className={styles.totalLeft}>
               <div className={styles.totalLbl}>{t('total_penalty')}</div>
               <div className={`${styles.totalBig} ${getPenaltyColor(penalties.totalAcc)}`}>
-                −{penalties.totalAcc}%
+                {formatCost(penalties.totalAcc, penalties.whenAcc > 0)}
               </div>
+              {costLabelMode === "upto" ? (
+                <div className={styles.hintSub}>{t('hint_cost_upto_note')}</div>
+              ) : null}
             </div>
             <div className={styles.totalRight}>
               {/* When Axis */}
@@ -272,7 +280,7 @@ export function HintModal({ hints, isOpen, onClose, purchasedIds }: HintModalPro
                   <span className={styles.axisLbl}>{t('when_badges')}</span>
                 </div>
                 <div className={`${styles.axisVal} ${getPenaltyColor(penalties.whenAcc)}`}>
-                  −{penalties.whenAcc}%
+                  {formatCost(penalties.whenAcc, penalties.whenAcc > 0)}
                 </div>
                 <div className={styles.axisTrack}>
                   <div className={styles.axisFill} style={{ width: `${penalties.whenAcc}%` }} />
@@ -287,7 +295,7 @@ export function HintModal({ hints, isOpen, onClose, purchasedIds }: HintModalPro
                   <span className={styles.axisLbl}>{t('where_badges')}</span>
                 </div>
                 <div className={`${styles.axisVal} ${getPenaltyColor(penalties.whereAcc)}`}>
-                  −{penalties.whereAcc}%
+                  {formatCost(penalties.whereAcc, false)}
                 </div>
                 <div className={styles.axisTrack}>
                   <div className={styles.axisFill} style={{ width: `${penalties.whereAcc}%` }} />
@@ -353,7 +361,7 @@ export function HintModal({ hints, isOpen, onClose, purchasedIds }: HintModalPro
                       <div className={styles.checkDot} dangerouslySetInnerHTML={{ __html: ICONS.check }} />
                     ) : (
                       <div className={`${styles.costPill} ${getCostClass(tierPenalty.acc)}`}>
-                        −{tierPenalty.acc}%
+                        {formatCost(tierPenalty.acc, hint.type === "when")}
                       </div>
                     )}
                   </div>
